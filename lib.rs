@@ -85,3 +85,62 @@ impl Gb {
         g.io[0x0F] = 0xE1;
         g
     }
+
+    /// Runs one video frame and returns the RGBA framebuffer (160x144).
+    pub fn frame(&mut self) -> Vec<u8> {
+        let mut t = 0u32;
+        while t < 140_000 && !self.fr {
+            let c = self.step();
+            self.tick(c);
+            t += c;
+        }
+        self.fr = false;
+        self.fb.clone()
+    }
+
+    /// bit: 0 right, 1 left, 2 up, 3 down, 4 A, 5 B, 6 select, 7 start
+    pub fn key(&mut self, bit: u8, down: bool) {
+        if down { self.joy |= 1 << bit } else { self.joy &= !(1 << bit) }
+    }
+
+    /// Text sent over the serial port (Blargg test ROMs print here).
+    pub fn serial(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.ser)).into_owned()
+    }
+
+    pub fn title(&self) -> String {
+        let t: Vec<u8> = self.rom.get(0x134..0x143).unwrap_or(&[]).iter().copied().take_while(|&b| b != 0).collect();
+        String::from_utf8_lossy(&t).into_owned()
+    }
+}
+
+// ---------- memory ----------
+impl Gb {
+    fn rb(&self, a: u16) -> u8 {
+        let u = a as usize;
+        match a {
+            0..=0x3FFF => self.rom.get(u).copied().unwrap_or(0xFF),
+            0x4000..=0x7FFF => {
+                let nb = (self.rom.len() / 0x4000).max(1);
+                self.rom.get((self.bank % nb) * 0x4000 + u - 0x4000).copied().unwrap_or(0xFF)
+            }
+            0x8000..=0x9FFF => self.vram[u - 0x8000],
+            0xA000..=0xBFFF => if self.ram_en { self.eram[self.rbank * 0x2000 + u - 0xA000] } else { 0xFF },
+            0xC000..=0xDFFF => self.wram[u - 0xC000],
+            0xE000..=0xFDFF => self.wram[u - 0xE000],
+            0xFE00..=0xFE9F => self.oam[u - 0xFE00],
+            0xFF00 => {
+                let sel = self.io[0];
+                let mut low = 0x0F;
+                if sel & 0x10 == 0 { low &= !(self.joy & 0x0F) }
+                if sel & 0x20 == 0 { low &= !(self.joy >> 4) }
+                0xC0 | (sel & 0x30) | low
+            }
+            0xFF04 => (self.div >> 8) as u8,
+            0xFF0F => self.io[0x0F] | 0xE0,
+            0xFF00..=0xFF7F => self.io[u - 0xFF00],
+            0xFF80..=0xFFFE => self.hram[u - 0xFF80],
+            0xFFFF => self.ie,
+            _ => 0xFF,
+        }
+    }
