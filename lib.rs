@@ -41,3 +41,47 @@ pub struct Gb {
     fb: Vec<u8>,
     ser: Vec<u8>,
 }
+
+#[wasm_bindgen]
+impl Gb {
+    #[wasm_bindgen(constructor)]
+    pub fn new(rom: &[u8]) -> Gb {
+        let t = rom.get(0x147).copied().unwrap_or(0);
+        let mut g = Gb {
+            rom: rom.to_vec(),
+            vram: vec![0; 0x2000],
+            eram: vec![0; 0x8000],
+            wram: vec![0; 0x2000],
+            oam: vec![0; 0xA0],
+            io: vec![0; 0x80],
+            hram: vec![0; 0x80],
+            ie: 0,
+            r: [0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D, 0, 0x01],
+            f: 0xB0,
+            sp: 0xFFFE,
+            pc: 0x0100,
+            ime: false,
+            ei: 0,
+            halted: false,
+            mbc: if t == 0 { 0 } else { 1 },
+            bank: 1,
+            rbank: 0,
+            ram_en: false,
+            div: 0xABCC,
+            tacc: 0,
+            lc: 0,
+            wly: 0,
+            stat_line: false,
+            cyc: 0,
+            fr: false,
+            joy: 0,
+            fb: vec![255; 160 * 144 * 4],
+            ser: vec![],
+        };
+        g.io[0x40] = 0x91;
+        g.io[0x47] = 0xFC;
+        g.io[0x48] = 0xFF;
+        g.io[0x49] = 0xFF;
+        g.io[0x0F] = 0xE1;
+        g
+    }
