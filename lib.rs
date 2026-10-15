@@ -144,3 +144,40 @@ impl Gb {
             _ => 0xFF,
         }
     }
+
+    fn wb(&mut self, a: u16, v: u8) {
+        let u = a as usize;
+        match a {
+            0..=0x1FFF => self.ram_en = v & 15 == 10,
+            0x2000..=0x3FFF => if self.mbc == 1 { self.bank = (self.bank & 0x60) | (v & 31).max(1) as usize },
+            0x4000..=0x5FFF => if self.mbc == 1 {
+                self.bank = (self.bank & 31) | ((v as usize & 3) << 5);
+                self.rbank = v as usize & 3;
+            },
+            0x8000..=0x9FFF => self.vram[u - 0x8000] = v,
+            0xA000..=0xBFFF => if self.ram_en { self.eram[self.rbank * 0x2000 + u - 0xA000] = v },
+            0xC000..=0xDFFF => self.wram[u - 0xC000] = v,
+            0xE000..=0xFDFF => self.wram[u - 0xE000] = v,
+            0xFE00..=0xFE9F => self.oam[u - 0xFE00] = v,
+            0xFF00..=0xFF7F => match a {
+                0xFF04 => self.div = 0,
+                0xFF44 => {}
+                0xFF41 => self.io[0x41] = (v & 0x78) | (self.io[0x41] & 7),
+                0xFF02 => {
+                    if v == 0x81 { let b = self.io[1]; self.ser.push(b) }
+                    self.io[2] = v;
+                }
+                0xFF46 => {
+                    let s = (v as u16) << 8;
+                    for i in 0..0xA0u16 {
+                        let b = self.rb(s + i);
+                        self.oam[i as usize] = b;
+                    }
+                }
+                _ => self.io[u - 0xFF00] = v,
+            },
+            0xFF80..=0xFFFE => self.hram[u - 0xFF80] = v,
+            0xFFFF => self.ie = v,
+            _ => {}
+        }
+    }
