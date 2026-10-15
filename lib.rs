@@ -181,3 +181,51 @@ impl Gb {
             _ => {}
         }
     }
+
+    // access helpers that burn 4 cycles each (M-cycle accurate-ish timing)
+    fn rd(&mut self, a: u16) -> u8 { self.cyc += 4; self.rb(a) }
+    fn wr(&mut self, a: u16, v: u8) { self.cyc += 4; self.wb(a, v) }
+    fn fetch(&mut self) -> u8 { let v = self.rd(self.pc); self.pc = self.pc.wrapping_add(1); v }
+    fn f16(&mut self) -> u16 { let l = self.fetch() as u16; let h = self.fetch() as u16; h << 8 | l }
+    fn push(&mut self, v: u16) {
+        self.cyc += 4;
+        self.sp = self.sp.wrapping_sub(1); let s = self.sp; self.wr(s, (v >> 8) as u8);
+        self.sp = self.sp.wrapping_sub(1); let s = self.sp; self.wr(s, v as u8);
+    }
+    fn pop(&mut self) -> u16 {
+        let s = self.sp; let l = self.rd(s) as u16;
+        let s = s.wrapping_add(1); let h = self.rd(s) as u16;
+        self.sp = s.wrapping_add(1);
+        h << 8 | l
+    }
+}
+
+// ---------- CPU ----------
+impl Gb {
+    fn hl(&self) -> u16 { (self.r[4] as u16) << 8 | self.r[5] as u16 }
+    fn get16(&self, i: u8) -> u16 {
+        match i & 3 {
+            0 => (self.r[0] as u16) << 8 | self.r[1] as u16,
+            1 => (self.r[2] as u16) << 8 | self.r[3] as u16,
+            2 => self.hl(),
+            _ => self.sp,
+        }
+    }
+    fn set16(&mut self, i: u8, v: u16) {
+        let (h, l) = ((v >> 8) as u8, v as u8);
+        match i & 3 {
+            0 => { self.r[0] = h; self.r[1] = l }
+            1 => { self.r[2] = h; self.r[3] = l }
+            2 => { self.r[4] = h; self.r[5] = l }
+            _ => self.sp = v,
+        }
+    }
+    fn get(&mut self, i: u8) -> u8 {
+        if i == 6 { let a = self.hl(); self.rd(a) } else { self.r[i as usize] }
+    }
+    fn set(&mut self, i: u8, v: u8) {
+        if i == 6 { let a = self.hl(); self.wr(a, v) } else { self.r[i as usize] = v }
+    }
+    fn cc(&self, i: u8) -> bool {
+        match i & 3 { 0 => self.f & Z == 0, 1 => self.f & Z != 0, 2 => self.f & C == 0, _ => self.f & C != 0 }
+    }
