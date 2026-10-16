@@ -332,3 +332,67 @@ impl Gb {
             x if x & 0xC7 == 0x06 => { let v = self.fetch(); self.set((x >> 3) & 7, v) }
             0x07 | 0x0F | 0x17 | 0x1F => {
                 let a = self.r[7]; let cin = (self.f >> 4) & 1;
+                let (res, c) = match op {
+                    0x07 => (a << 1 | a >> 7, a >> 7),
+                    0x0F => (a >> 1 | a << 7, a & 1),
+                    0x17 => (a << 1 | cin, a >> 7),
+                    _ => (a >> 1 | cin << 7, a & 1),
+                };
+                self.r[7] = res; self.f = fl(false, false, false, c == 1);
+            }
+            0x08 => { let a = self.f16(); let s = self.sp; self.wr(a, s as u8); self.wr(a.wrapping_add(1), (s >> 8) as u8) }
+            0x18 | 0x20 | 0x28 | 0x30 | 0x38 => {
+                let e = self.fetch() as i8 as u16;
+                if op == 0x18 || self.cc((op >> 3) & 3) { self.pc = self.pc.wrapping_add(e); self.cyc += 4 }
+            }
+            0x27 => {
+                let mut a = self.r[7]; let mut adj = 0u8; let mut c = self.f & C != 0;
+                if self.f & H != 0 || (self.f & N == 0 && a & 15 > 9) { adj |= 6 }
+                if c || (self.f & N == 0 && a > 0x99) { adj |= 0x60; c = true }
+                a = if self.f & N != 0 { a.wrapping_sub(adj) } else { a.wrapping_add(adj) };
+                self.r[7] = a; self.f = (self.f & N) | fl(a == 0, false, false, c);
+            }
+            0x2F => { self.r[7] = !self.r[7]; self.f = (self.f & (Z | C)) | N | H }
+            0x37 => self.f = (self.f & Z) | C,
+            0x3F => self.f = (self.f & Z) | (if self.f & C != 0 { 0 } else { C }),
+            0x40..=0x7F => { let v = self.get(op & 7); self.set((op >> 3) & 7, v) }
+            0x80..=0xBF => { let v = self.get(op & 7); self.alu((op >> 3) & 7, v) }
+            0xE0 => { let n = self.fetch(); let v = self.r[7]; self.wr(0xFF00 | n as u16, v) }
+            0xF0 => { let n = self.fetch(); let v = self.rd(0xFF00 | n as u16); self.r[7] = v }
+            0xE2 => { let a = 0xFF00 | self.r[1] as u16; let v = self.r[7]; self.wr(a, v) }
+            0xF2 => { let a = 0xFF00 | self.r[1] as u16; let v = self.rd(a); self.r[7] = v }
+            0xEA => { let a = self.f16(); let v = self.r[7]; self.wr(a, v) }
+            0xFA => { let a = self.f16(); let v = self.rd(a); self.r[7] = v }
+            0xE8 | 0xF8 => {
+                let e = self.fetch(); let sp = self.sp;
+                let r = sp.wrapping_add(e as i8 as u16);
+                self.f = fl(false, false, (sp & 15) + (e as u16 & 15) > 15, (sp & 0xFF) + e as u16 > 0xFF);
+                if op == 0xE8 { self.sp = r; self.cyc += 8 } else { self.set16(2, r); self.cyc += 4 }
+            }
+            0xF9 => { self.sp = self.hl(); self.cyc += 4 }
+            0xE9 => self.pc = self.hl(),
+            0xC9 | 0xD9 => { self.pc = self.pop(); self.cyc += 4; if op == 0xD9 { self.ime = true } }
+            0xC3 => { self.pc = self.f16(); self.cyc += 4 }
+            0xCD => { let a = self.f16(); let pc = self.pc; self.push(pc); self.pc = a }
+            x if x & 0xE7 == 0xC0 => { self.cyc += 4; if self.cc(x >> 3) { self.pc = self.pop(); self.cyc += 4 } }
+            x if x & 0xE7 == 0xC2 => { let a = self.f16(); if self.cc(x >> 3) { self.pc = a; self.cyc += 4 } }
+            x if x & 0xE7 == 0xC4 => {
+                let a = self.f16();
+                if self.cc(x >> 3) { let pc = self.pc; self.push(pc); self.pc = a }
+            }
+            x if x & 0xCF == 0xC1 => {
+                let v = self.pop();
+                if x == 0xF1 { self.r[7] = (v >> 8) as u8; self.f = v as u8 & 0xF0 } else { self.set16(x >> 4, v) }
+            }
+            x if x & 0xCF == 0xC5 => {
+                let v = if x == 0xF5 { (self.r[7] as u16) << 8 | self.f as u16 } else { self.get16(x >> 4) };
+                self.push(v);
+            }
+            x if x & 0xC7 == 0xC6 => { let v = self.fetch(); self.alu((x >> 3) & 7, v) }
+            x if x & 0xC7 == 0xC7 => { let pc = self.pc; self.push(pc); self.pc = (x & 0x38) as u16 }
+            _ => {} // illegal opcode
+        }
+        if self.ei > 0 { self.ei -= 1; if self.ei == 0 { self.ime = true } }
+        self.cyc
+    }
+}
