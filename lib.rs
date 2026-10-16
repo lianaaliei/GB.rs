@@ -251,3 +251,47 @@ impl Gb {
             _ => { let r = a | v; self.f = fl(r == 0, false, false, false); self.r[7] = r }
         }
     }
+
+    fn cb(&mut self) {
+        let op = self.fetch();
+        let (r, y) = (op & 7, (op >> 3) & 7);
+        let v = self.get(r);
+        match op >> 6 {
+            0 => {
+                let cin = (self.f >> 4) & 1;
+                let (res, c) = match y {
+                    0 => (v << 1 | v >> 7, v >> 7),
+                    1 => (v >> 1 | v << 7, v & 1),
+                    2 => (v << 1 | cin, v >> 7),
+                    3 => (v >> 1 | cin << 7, v & 1),
+                    4 => (v << 1, v >> 7),
+                    5 => (v >> 1 | v & 0x80, v & 1),
+                    6 => (v << 4 | v >> 4, 0),
+                    _ => (v >> 1, v & 1),
+                };
+                self.f = fl(res == 0, false, false, c == 1);
+                self.set(r, res);
+            }
+            1 => self.f = (self.f & C) | fl((v >> y) & 1 == 0, false, true, false),
+            2 => self.set(r, v & !(1 << y)),
+            _ => self.set(r, v | (1 << y)),
+        }
+    }
+
+    fn step(&mut self) -> u32 {
+        self.cyc = 0;
+        let pend = self.io[0x0F] & self.ie & 0x1F;
+        if pend != 0 {
+            self.halted = false;
+            if self.ime {
+                self.ime = false;
+                let i = pend.trailing_zeros() as u16;
+                self.io[0x0F] &= !(1 << i);
+                let pc = self.pc;
+                self.push(pc);
+                self.pc = 0x40 + i * 8;
+                self.cyc += 8;
+                return self.cyc;
+            }
+        }
+        if self.halted { return 4 }
