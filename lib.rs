@@ -229,3 +229,25 @@ impl Gb {
     fn cc(&self, i: u8) -> bool {
         match i & 3 { 0 => self.f & Z == 0, 1 => self.f & Z != 0, 2 => self.f & C == 0, _ => self.f & C != 0 }
     }
+
+    fn alu(&mut self, k: u8, v: u8) {
+        let a = self.r[7];
+        let c = (self.f >> 4) & 1;
+        match k {
+            0 | 1 => {
+                let cin = if k == 1 { c } else { 0 };
+                let r = a as u16 + v as u16 + cin as u16;
+                self.f = fl(r as u8 == 0, false, (a & 15) + (v & 15) + cin > 15, r > 255);
+                self.r[7] = r as u8;
+            }
+            2 | 3 | 7 => {
+                let cin = if k == 3 { c } else { 0 };
+                let r = a as i16 - v as i16 - cin as i16;
+                self.f = fl(r as u8 == 0, true, ((a & 15) as i16 - (v & 15) as i16 - cin as i16) < 0, r < 0);
+                if k != 7 { self.r[7] = r as u8 }
+            }
+            4 => { let r = a & v; self.f = fl(r == 0, false, true, false); self.r[7] = r }
+            5 => { let r = a ^ v; self.f = fl(r == 0, false, false, false); self.r[7] = r }
+            _ => { let r = a | v; self.f = fl(r == 0, false, false, false); self.r[7] = r }
+        }
+    }
