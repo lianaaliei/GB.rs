@@ -295,3 +295,40 @@ impl Gb {
             }
         }
         if self.halted { return 4 }
+
+        let op = self.fetch();
+        match op {
+            0x00 | 0x10 => {}
+            0x76 => self.halted = true,
+            0xCB => self.cb(),
+            0xF3 => self.ime = false,
+            0xFB => self.ei = 2,
+            x if x & 0xCF == 0x01 => { let v = self.f16(); self.set16(x >> 4, v) }
+            0x02 | 0x12 => { let a = self.get16((op >> 4) & 1); let v = self.r[7]; self.wr(a, v) }
+            0x0A | 0x1A => { let a = self.get16((op >> 4) & 1); let v = self.rd(a); self.r[7] = v }
+            0x22 | 0x32 => {
+                let a = self.hl(); let v = self.r[7]; self.wr(a, v);
+                self.set16(2, if op == 0x22 { a.wrapping_add(1) } else { a.wrapping_sub(1) });
+            }
+            0x2A | 0x3A => {
+                let a = self.hl(); let v = self.rd(a); self.r[7] = v;
+                self.set16(2, if op == 0x2A { a.wrapping_add(1) } else { a.wrapping_sub(1) });
+            }
+            x if x & 0xCF == 0x03 => { let i = x >> 4; let v = self.get16(i).wrapping_add(1); self.set16(i, v); self.cyc += 4 }
+            x if x & 0xCF == 0x0B => { let i = x >> 4; let v = self.get16(i).wrapping_sub(1); self.set16(i, v); self.cyc += 4 }
+            x if x & 0xCF == 0x09 => {
+                let hl = self.hl(); let v = self.get16(x >> 4);
+                self.f = (self.f & Z) | fl(false, false, (hl & 0xFFF) + (v & 0xFFF) > 0xFFF, hl as u32 + v as u32 > 0xFFFF);
+                self.set16(2, hl.wrapping_add(v)); self.cyc += 4;
+            }
+            x if x & 0xC7 == 0x04 => {
+                let i = (x >> 3) & 7; let v = self.get(i); let r = v.wrapping_add(1);
+                self.f = (self.f & C) | fl(r == 0, false, v & 15 == 15, false); self.set(i, r);
+            }
+            x if x & 0xC7 == 0x05 => {
+                let i = (x >> 3) & 7; let v = self.get(i); let r = v.wrapping_sub(1);
+                self.f = (self.f & C) | fl(r == 0, true, v & 15 == 0, false); self.set(i, r);
+            }
+            x if x & 0xC7 == 0x06 => { let v = self.fetch(); self.set((x >> 3) & 7, v) }
+            0x07 | 0x0F | 0x17 | 0x1F => {
+                let a = self.r[7]; let cin = (self.f >> 4) & 1;
