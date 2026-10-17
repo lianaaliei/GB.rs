@@ -396,3 +396,45 @@ impl Gb {
         self.cyc
     }
 }
+
+// ---------- timer + PPU ----------
+impl Gb {
+    fn tick(&mut self, c: u32) {
+        self.div = self.div.wrapping_add(c as u16);
+        let tac = self.io[7];
+        if tac & 4 != 0 {
+            self.tacc += c;
+            let p = [1024u32, 16, 64, 256][(tac & 3) as usize];
+            while self.tacc >= p {
+                self.tacc -= p;
+                let (t, o) = self.io[5].overflowing_add(1);
+                self.io[5] = if o { self.io[6] } else { t };
+                if o { self.io[0x0F] |= 4 }
+            }
+        }
+        self.ppu(c);
+    }
+
+    fn ppu(&mut self, c: u32) {
+        if self.io[0x40] & 0x80 == 0 {
+            self.lc = 0; self.io[0x44] = 0; self.io[0x41] &= !3;
+            return;
+        }
+        self.lc += c;
+        let mut ly = self.io[0x44];
+        if self.lc >= 456 {
+            self.lc -= 456;
+            ly = (ly + 1) % 154;
+            self.io[0x44] = ly;
+            if ly == 144 { self.io[0x0F] |= 1; self.fr = true }
+            if ly < 144 { self.line(ly) }
+        }
+        let mode = if ly >= 144 { 1 } else if self.lc < 80 { 2 } else if self.lc < 252 { 3 } else { 0 };
+        let stat = self.io[0x41];
+        let coin = ly == self.io[0x45];
+        let line = (coin && stat & 0x40 != 0) || (mode == 0 && stat & 8 != 0)
+            || (mode == 1 && stat & 0x10 != 0) || (mode == 2 && stat & 0x20 != 0);
+        if line && !self.stat_line { self.io[0x0F] |= 2 }
+        self.stat_line = line;
+        self.io[0x41] = (stat & 0x78) | 0x80 | ((coin as u8) << 2) | mode;
+    }
