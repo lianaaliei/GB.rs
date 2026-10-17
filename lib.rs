@@ -438,3 +438,36 @@ impl Gb {
         self.stat_line = line;
         self.io[0x41] = (stat & 0x78) | 0x80 | ((coin as u8) << 2) | mode;
     }
+
+    fn put(&mut self, x: usize, y: u8, shade: u8) {
+        const P: [[u8; 3]; 4] = [[0xE0, 0xF8, 0xD0], [0x88, 0xC0, 0x70], [0x34, 0x68, 0x56], [0x08, 0x18, 0x20]];
+        let o = (y as usize * 160 + x) * 4;
+        self.fb[o..o + 3].copy_from_slice(&P[shade as usize]);
+        self.fb[o + 3] = 255;
+    }
+
+    fn line(&mut self, ly: u8) {
+        let lcdc = self.io[0x40];
+        let (scy, scx, bgp) = (self.io[0x42] as i32, self.io[0x43] as i32, self.io[0x47]);
+        let wx = self.io[0x4B] as i32 - 7;
+        if ly == 0 { self.wly = 0 }
+        let win = lcdc & 0x20 != 0 && ly >= self.io[0x4A] && wx < 160;
+        let mut bg = [0u8; 160];
+        for x in 0..160usize {
+            let mut ci = 0;
+            if lcdc & 1 != 0 {
+                let (base, px, py) = if win && x as i32 >= wx {
+                    (if lcdc & 0x40 != 0 { 0x1C00 } else { 0x1800 }, x as i32 - wx, self.wly as i32)
+                } else {
+                    (if lcdc & 8 != 0 { 0x1C00 } else { 0x1800 }, (x as i32 + scx) & 255, (ly as i32 + scy) & 255)
+                };
+                let tile = self.vram[base + (py as usize / 8) * 32 + px as usize / 8];
+                let addr = (if lcdc & 0x10 != 0 { tile as i32 * 16 } else { 0x1000 + (tile as i8 as i32) * 16 }) as usize;
+                let r = addr + (py as usize & 7) * 2;
+                let bit = 7 - (px as usize & 7);
+                ci = ((self.vram[r] >> bit) & 1) | (((self.vram[r + 1] >> bit) & 1) << 1);
+            }
+            bg[x] = ci;
+            self.put(x, ly, (bgp >> (ci * 2)) & 3);
+        }
+        if win { self.wly += 1 }
