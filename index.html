@@ -49,3 +49,49 @@
 </main>
 <script type="module">
 import init, { Gb } from './pkg/gb.js';
+
+const KEYS = { ArrowRight: 0, ArrowLeft: 1, ArrowUp: 2, ArrowDown: 3, z: 4, x: 5, Backspace: 6, Enter: 7 };
+const ctx = document.getElementById('lcd').getContext('2d');
+const status = document.getElementById('status');
+let gb = null, last = 0;
+
+await init();
+
+function load(bytes, name) {
+  gb = new Gb(bytes);
+  status.textContent = gb.title() || name;
+}
+
+document.getElementById('rom').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (f) load(new Uint8Array(await f.arrayBuffer()), f.name);
+});
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) load(new Uint8Array(await f.arrayBuffer()), f.name);
+});
+
+const press = (bit, down) => gb && gb.key(bit, down);
+addEventListener('keydown', e => { const k = KEYS[e.key]; if (k !== undefined) { press(k, true); e.preventDefault(); } });
+addEventListener('keyup', e => { const k = KEYS[e.key]; if (k !== undefined) press(k, false); });
+for (const b of document.querySelectorAll('[data-k]')) {
+  const k = +b.dataset.k;
+  b.addEventListener('pointerdown', () => press(k, true));
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => press(k, false));
+}
+
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (!gb || t - last < 1000 / 59.7) return; // lock to the Game Boy's ~59.7 Hz
+  last = t;
+  const px = gb.frame();
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), 160, 144), 0, 0);
+  const s = gb.serial();
+  if (s) console.log('serial:', s);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
