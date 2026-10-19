@@ -471,3 +471,31 @@ impl Gb {
             self.put(x, ly, (bgp >> (ci * 2)) & 3);
         }
         if win { self.wly += 1 }
+
+        if lcdc & 2 != 0 {
+            let h = if lcdc & 4 != 0 { 16 } else { 8 };
+            let mut spr: Vec<usize> = (0..40)
+                .filter(|&i| { let y = self.oam[i * 4] as i32 - 16; (ly as i32) >= y && (ly as i32) < y + h })
+                .take(10).collect();
+            spr.sort_by_key(|&i| (self.oam[i * 4 + 1], i));
+            for &i in spr.iter().rev() {
+                let y = self.oam[i * 4] as i32 - 16;
+                let x = self.oam[i * 4 + 1] as i32 - 8;
+                let (mut t, at) = (self.oam[i * 4 + 2], self.oam[i * 4 + 3]);
+                let mut row = ly as i32 - y;
+                if at & 0x40 != 0 { row = h - 1 - row }
+                if h == 16 { t &= 0xFE }
+                let a = t as usize * 16 + row as usize * 2;
+                let pal = if at & 0x10 != 0 { self.io[0x49] } else { self.io[0x48] };
+                for px in 0..8i32 {
+                    let sx = x + px;
+                    if sx < 0 || sx >= 160 { continue }
+                    let bit = (if at & 0x20 != 0 { px } else { 7 - px }) as usize;
+                    let ci = ((self.vram[a] >> bit) & 1) | (((self.vram[a + 1] >> bit) & 1) << 1);
+                    if ci == 0 || (at & 0x80 != 0 && bg[sx as usize] != 0) { continue }
+                    self.put(sx as usize, ly, (pal >> (ci * 2)) & 3);
+                }
+            }
+        }
+    }
+}
