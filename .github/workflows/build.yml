@@ -1,0 +1,23 @@
+name: Build web demo
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "Cargo.toml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      - run: wasm-pack build --release --target web --out-dir pkg && rm -f pkg/.gitignore pkg/package.json pkg/README.md
+      - run: |
+          git add pkg
+          if ! git diff --cached --quiet; then
+            git config user.name "Liana Aliei"
+            git config user.email "lianaaliei.la@gmail.com"
+            git commit -m "Build web demo" && git push
+          fi
